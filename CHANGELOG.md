@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.4.1
+
+### Corrections
+- Première connexion : la création du compte n'affiche plus d'erreur de synchronisation des notes (deux rafraîchissements lancés en même temps), et un nouvel essai ne répond plus « l'utilisateur existe déjà ». Un rafraîchissement déjà en cours est maintenant attendu et son résultat partagé, au lieu d'échouer.
+
 ## v1.4.0
 
 ### Nouveautés
@@ -18,7 +23,6 @@
 - Mode nuit : les listes déroulantes (rappels des évènements, choix de l'année) étaient blanc sur blanc ; elles suivent maintenant le thème.
 - Thème clair : le calendrier des évènements n'est plus sur un fond gris foncé.
 - Une année sans notes ou sans absences ne provoque plus d'erreur.
-- Première connexion : la création du compte n'affiche plus d'erreur de synchronisation des notes (deux rafraîchissements lancés en même temps), et un nouvel essai ne répond plus « l'utilisateur existe déjà ». Un rafraîchissement déjà en cours est maintenant attendu et son résultat partagé, au lieu d'échouer.
 
 ### Windows
 - L'installeur et la version portable sont maintenant construits comme les paquets Linux, par PackagingOnLinux : `MyGesClient-<version>-windows-x64-setup.exe` et `MyGesClient-<version>-windows-x64.zip` (la version portable est un .zip à dézipper, qui contient `MyGesClient.exe`).
