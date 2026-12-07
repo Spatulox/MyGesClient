@@ -4,12 +4,11 @@ import (
 	. "MyGesClient/db"
 	. "MyGesClient/log"
 	. "MyGesClient/structures"
-	"errors"
 	"fmt"
 )
 
 func (a *App) ReturnRefreshAbsencesState() bool {
-	return a.isFetchingAbsences.Load()
+	return a.absencesFlight.active()
 }
 
 // GetAbsences returns the cached absences of the current school year.
@@ -55,36 +54,35 @@ func (a *App) RefreshAbsencesForYear(year string) ([]LocalAbsences, error) {
 		return []LocalAbsences{}, fmt.Errorf("GES instance is nil")
 	}
 
-	if !a.isFetchingAbsences.CompareAndSwap(false, true) {
-		return nil, errors.New("waiting for the previous absences fetch to end")
-	}
-	defer a.isFetchingAbsences.Store(false)
+	// A fetch of the same year already running (e.g. the background refresh)
+	// is waited for and its result shared, instead of failing.
+	return a.absencesFlight.do(year, func() ([]LocalAbsences, error) {
+		Log.Infos(fmt.Sprintf("Refreshing Absences of %s", year))
 
-	Log.Infos(fmt.Sprintf("Refreshing Absences of %s", year))
+		api := a.getAPI()
+		if api == nil {
+			return nil, fmt.Errorf("GESapi instance is nil for RefreshAbsences")
+		}
 
-	api := a.getAPI()
-	if api == nil {
-		return nil, fmt.Errorf("GESapi instance is nil for RefreshAbsences")
-	}
+		absences, err := api.GetAbsences(year)
+		if err != nil {
+			return nil, fmt.Errorf("récupération des absences depuis MyGes : %w", err)
+		}
 
-	absences, err := api.GetAbsences(year)
-	if err != nil {
-		return nil, fmt.Errorf("récupération des absences depuis MyGes : %w", err)
-	}
+		a.dbWg.Add(1)
+		a.dbMutex.Lock()
+		defer a.dbMutex.Unlock()
+		defer a.dbWg.Done()
 
-	a.dbWg.Add(1)
-	a.dbMutex.Lock()
-	defer a.dbMutex.Unlock()
-	defer a.dbWg.Done()
+		user, err := GetUser(a.db)
+		if err != nil {
+			return nil, fmt.Errorf("récupération de l'utilisateur : %w", err)
+		}
 
-	user, err := GetUser(a.db)
-	if err != nil {
-		return nil, fmt.Errorf("récupération de l'utilisateur : %w", err)
-	}
+		if err := ReplaceAbsences(a.db, user.ID, year, absences); err != nil {
+			return nil, err
+		}
 
-	if err := ReplaceAbsences(a.db, user.ID, year, absences); err != nil {
-		return nil, err
-	}
-
-	return GetDBUserAbsences(a.db, user.ID, year)
+		return GetDBUserAbsences(a.db, user.ID, year)
+	})
 }

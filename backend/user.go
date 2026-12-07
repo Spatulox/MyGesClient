@@ -81,10 +81,13 @@ func (a *App) VerifyUser(username string, password string) (string, error) {
 
 	a.connectOrWaitForInternet()
 
-	// Doing a GlobalRefresh to have data stored
+	// Doing a GlobalRefresh to have data stored. The account is created at this
+	// point: a failure must not be reported as a failed creation (trying again
+	// would say the account already exists), the background tasks retry it.
 	_, err = a.refreshCurrentWeek()
 	if err != nil {
-		return createMessage("Error when fetching your datas :/"), err
+		Log.Error(fmt.Sprintf("Account created, but the first refresh failed: %v", err))
+		return createMessage("Compte créé, les données seront synchronisées en arrière-plan"), nil
 	}
 
 	Log.Infos("Your datas have beed correctely saved")
