@@ -47,21 +47,21 @@ const allowedStartupErrors = ErrUserInit | ErrAPIInit | ErrYearsRequest | ErrPas
 
 // App struct
 type App struct {
-	ctx                context.Context
-	year               string   // current school year, use getYear / setYear
-	years              []string // years listed by MyGes, use getKnownYears / setKnownYears
-	db                 *sql.DB
-	creds              *credentials.Store // passwords, in the OS keyring when available
-	dbMutex            sync.Mutex
-	dbWg               sync.WaitGroup
-	api                *GESapi
-	apiRWMutex         sync.RWMutex
-	user               UserSettings
-	startupStatus      atomic.Int32 // StartupStatus
-	yearMutex          sync.RWMutex // protects year and years
-	isFetchingGrades   atomic.Bool
-	isFetchingAbsences atomic.Bool
-	isFetchingSchedule atomic.Bool
+	ctx            context.Context
+	year           string   // current school year, use getYear / setYear
+	years          []string // years listed by MyGes, use getKnownYears / setKnownYears
+	db             *sql.DB
+	creds          *credentials.Store // passwords, in the OS keyring when available
+	dbMutex        sync.Mutex
+	dbWg           sync.WaitGroup
+	api            *GESapi
+	apiRWMutex     sync.RWMutex
+	user           UserSettings
+	startupStatus  atomic.Int32                  // StartupStatus
+	yearMutex      sync.RWMutex                  // protects year and years
+	gradesFlight   singleFlight[[]LocalGrades]   // one grades fetch per year at a time
+	absencesFlight singleFlight[[]LocalAbsences] // one absences fetch per year at a time
+	agendaFlight   singleFlight[[]LocalAgenda]   // one schedule fetch per date range at a time
 
 	bgMutex            sync.Mutex    // protects stopInitIfInternet
 	stopInitIfInternet chan struct{} // closed to stop the running initIfInternet loop

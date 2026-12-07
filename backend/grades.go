@@ -4,12 +4,11 @@ import (
 	. "MyGesClient/db"
 	. "MyGesClient/log"
 	. "MyGesClient/structures"
-	"errors"
 	"fmt"
 )
 
 func (a *App) ReturnRefreshGradesState() bool {
-	return a.isFetchingGrades.Load()
+	return a.gradesFlight.active()
 }
 
 // GetGrades returns the cached grades of the current school year.
@@ -58,38 +57,37 @@ func (a *App) RefreshGradesForYear(year string) ([]LocalGrades, error) {
 		return []LocalGrades{}, fmt.Errorf("GES instance is nil")
 	}
 
-	if !a.isFetchingGrades.CompareAndSwap(false, true) {
-		return nil, errors.New("waiting for the previous grades fetch to end")
-	}
-	defer a.isFetchingGrades.Store(false)
+	// A fetch of the same year already running (e.g. the background refresh)
+	// is waited for and its result shared, instead of failing.
+	return a.gradesFlight.do(year, func() ([]LocalGrades, error) {
+		Log.Infos(fmt.Sprintf("Refreshing Grades of %s", year))
 
-	Log.Infos(fmt.Sprintf("Refreshing Grades of %s", year))
+		api := a.getAPI()
+		if api == nil {
+			return nil, fmt.Errorf("GESapi instance is nil for RefreshGrades")
+		}
 
-	api := a.getAPI()
-	if api == nil {
-		return nil, fmt.Errorf("GESapi instance is nil for RefreshGrades")
-	}
+		grades, err := api.GetGrades(year)
+		if err != nil {
+			return nil, fmt.Errorf("récupération des notes depuis MyGes : %w", err)
+		}
 
-	grades, err := api.GetGrades(year)
-	if err != nil {
-		return nil, fmt.Errorf("récupération des notes depuis MyGes : %w", err)
-	}
+		a.dbWg.Add(1)
+		a.dbMutex.Lock()
+		defer a.dbMutex.Unlock()
+		defer a.dbWg.Done()
 
-	a.dbWg.Add(1)
-	a.dbMutex.Lock()
-	defer a.dbMutex.Unlock()
-	defer a.dbWg.Done()
+		user, err := GetUser(a.db)
+		if err != nil {
+			return nil, fmt.Errorf("récupération de l'utilisateur : %w", err)
+		}
 
-	user, err := GetUser(a.db)
-	if err != nil {
-		return nil, fmt.Errorf("récupération de l'utilisateur : %w", err)
-	}
+		Log.Infos("Saving Grades")
+		if err := ReplaceGrades(a.db, user.ID, year, grades); err != nil {
+			return nil, err
+		}
 
-	Log.Infos("Saving Grades")
-	if err := ReplaceGrades(a.db, user.ID, year, grades); err != nil {
-		return nil, err
-	}
-
-	Log.Infos("Getting Grades from local DB")
-	return GetDBUserGrades(a.db, user.ID, year)
+		Log.Infos("Getting Grades from local DB")
+		return GetDBUserGrades(a.db, user.ID, year)
+	})
 }

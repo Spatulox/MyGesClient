@@ -10,7 +10,7 @@ import (
 )
 
 func (a *App) ReturnRefreshScheduleState() bool {
-	return a.isFetchingSchedule.Load()
+	return a.agendaFlight.active()
 }
 
 /*
@@ -62,11 +62,6 @@ func (a *App) RefreshAgenda(start *string, end *string) ([]LocalAgenda, error) {
 		return []LocalAgenda{}, fmt.Errorf("GES instance is nil")
 	}
 
-	if !a.isFetchingSchedule.CompareAndSwap(false, true) {
-		return nil, errors.New("waiting for the previous schedule fetch to end")
-	}
-	defer a.isFetchingSchedule.Store(false)
-
 	var startDate, endDate string
 	var startInt, endInt error
 
@@ -94,33 +89,37 @@ func (a *App) RefreshAgenda(start *string, end *string) ([]LocalAgenda, error) {
 		return nil, errors.New("Impossible to parse date (start or end date in RefreshAgenda in else)")
 	}
 
-	api := a.getAPI()
-	if api == nil {
-		return nil, fmt.Errorf("GESapi instance is nil for RefreshSchedule")
-	}
+	// A fetch of the same dates already running (e.g. the background refresh
+	// of the current week) is waited for and its result shared, instead of failing.
+	return a.agendaFlight.do(startDate+"|"+endDate, func() ([]LocalAgenda, error) {
+		api := a.getAPI()
+		if api == nil {
+			return nil, fmt.Errorf("GESapi instance is nil for RefreshSchedule")
+		}
 
-	agenda, err := api.GetAgenda(startDate, endDate)
-	if err != nil {
-		Log.Error(fmt.Sprintf("Error when retrieving schedule : %s", err.Error()))
-		return nil, err
-	}
+		agenda, err := api.GetAgenda(startDate, endDate)
+		if err != nil {
+			Log.Error(fmt.Sprintf("Error when retrieving schedule : %s", err.Error()))
+			return nil, err
+		}
 
-	a.dbWg.Add(1)
-	a.dbMutex.Lock()
-	defer a.dbMutex.Unlock()
-	defer a.dbWg.Done()
+		a.dbWg.Add(1)
+		a.dbMutex.Lock()
+		defer a.dbMutex.Unlock()
+		defer a.dbWg.Done()
 
-	user, err := GetUser(a.db)
-	if err != nil {
-		return nil, fmt.Errorf("récupération de l'utilisateur : %w", err)
-	}
+		user, err := GetUser(a.db)
+		if err != nil {
+			return nil, fmt.Errorf("récupération de l'utilisateur : %w", err)
+		}
 
-	if err := ReplaceAgenda(a.db, user.ID, startDate, endDate, agenda); err != nil {
-		Log.Error(fmt.Sprintf("Impossible to save Schedule to DB : %v", err))
-		return nil, err
-	}
+		if err := ReplaceAgenda(a.db, user.ID, startDate, endDate, agenda); err != nil {
+			Log.Error(fmt.Sprintf("Impossible to save Schedule to DB : %v", err))
+			return nil, err
+		}
 
-	return GetDBUserAgenda(a.db, user.ID, startDate, endDate)
+		return GetDBUserAgenda(a.db, user.ID, startDate, endDate)
+	})
 }
 
 func parseAndAdjustDate(dateStr string, isStart bool) (time.Time, error) {
